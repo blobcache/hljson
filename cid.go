@@ -1,9 +1,13 @@
 package hljson
 
 import (
+	"context"
 	"encoding/base64"
 	"fmt"
+	"iter"
+	"slices"
 
+	"blobcache.io/blobcache/src/bcsdk"
 	"blobcache.io/blobcache/src/blobcache"
 )
 
@@ -75,4 +79,84 @@ func decodeBase64Char(c byte) (byte, bool) {
 	default:
 		return 0, false
 	}
+}
+
+// AllLinks lists all the CIDs in the object
+func AllLinks(x any) iter.Seq[CID] {
+	data, err := Marshal(x)
+	if err != nil {
+		return func(func(CID) bool) {}
+	}
+	seq, err := AllLinksBytes(data)
+	if err != nil {
+		return func(func(CID) bool) {}
+	}
+	return seq
+}
+
+// AllLinksBytes lists all the CIDs in a hljson object from its encoded representation.
+func AllLinksBytes(jsonData []byte) (iter.Seq[CID], error) {
+	var v any
+	if err := Unmarshal(jsonData, &v); err != nil {
+		return nil, err
+	}
+	return func(yield func(CID) bool) {
+		walkLinks(v, yield)
+	}, nil
+}
+
+func walkLinks(v any, yield func(CID) bool) bool {
+	switch x := v.(type) {
+	case CID:
+		return yield(x)
+	case []any:
+		for _, elem := range x {
+			if !walkLinks(elem, yield) {
+				return false
+			}
+		}
+	case map[string]any:
+		for _, elem := range x {
+			if !walkLinks(elem, yield) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func CanPost[T any](ctx context.Context, s bcsdk.WO, x T) (bool, error) {
+	pointsTo := slices.Collect(AllLinks(x))
+	yes := make([]bool, len(pointsTo))
+	if err := s.Exists(ctx, pointsTo, yes); err != nil {
+		return false, err
+	}
+	for _, y := range yes {
+		if !y {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func Post[T any](ctx context.Context, s bcsdk.WO, x T) (CID, error) {
+	if yes, err := CanPost(ctx, s, x); err != nil {
+		return CID{}, err
+	} else if !yes {
+		return CID{}, fmt.Errorf("posting would create dangling reference")
+	}
+	data, err := Marshal(x)
+	if err != nil {
+		return CID{}, err
+	}
+	return s.Post(ctx, data)
+}
+
+func Get[T any](ctx context.Context, s bcsdk.RO, cid CID, dst *T) error {
+	buf := make([]byte, s.MaxSize())
+	n, err := s.Get(ctx, cid, buf)
+	if err != nil {
+		return err
+	}
+	return Unmarshal(buf[:n], dst)
 }

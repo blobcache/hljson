@@ -6,6 +6,7 @@ require blobcache.io/blobcache v0.6.2
 
 require (
 	github.com/cloudflare/circl v1.6.1 // indirect
+	github.com/hashicorp/golang-lru/v2 v2.0.7 // indirect
 	github.com/klauspost/cpuid/v2 v2.2.5 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	go.brendoncarroll.net/exp v0.0.0-20260408161004-7a1393ced7c9 // indirect
